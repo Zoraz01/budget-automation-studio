@@ -41,7 +41,10 @@ let reviewSelectedId = null,
   reviewError = null,
   reviewRefreshRequired = false,
   reviewEditSnapshot = null,
-  reviewEpoch = 0;
+  reviewEpoch = 0,
+  reviewUndo = null,
+  reviewUndoTimer = null,
+  showClearedTransfers = false;
 let activityReviewOnly = false,
   activitySearch = "";
 let selectedMonth = localMonth(),
@@ -146,6 +149,7 @@ function reviewNotice(message) {
 }
 function resetReview() {
   clearReviewFeedback();
+  setReviewUndo(null);
   reviewEpoch++;
   reviewBusy = false;
   reviewSelectedId = null;
@@ -167,7 +171,61 @@ function focusedReview() {
     searchValue: activitySearch,
     escape,
     money,
+    usage: categoryUsage(),
+    cleared: state.clearedTransfers || [],
+    showCleared: showClearedTransfers,
+    undo: reviewUndo,
   });
+}
+function categoryUsage() {
+  const counts = {};
+  for (const row of state.transactions)
+    if (row.reviewed)
+      counts[row.category_id] = (counts[row.category_id] || 0) + 1;
+  return counts;
+}
+function setReviewUndo(value) {
+  clearTimeout(reviewUndoTimer);
+  reviewUndo = value;
+  if (value)
+    reviewUndoTimer = setTimeout(() => {
+      reviewUndo = null;
+      if (state && page === "transactions" && activityReviewOnly) render();
+    }, 6000);
+}
+async function undoReview() {
+  if (!reviewUndo || reviewBusy) return;
+  const { id, expected } = reviewUndo;
+  setReviewUndo(null);
+  reviewBusy = true;
+  render();
+  try {
+    await api("/api/transactions/reopen", "POST", { id, expected });
+    reviewSelectedId = id;
+    await load();
+    reviewNotice("Approval undone.");
+  } catch (error) {
+    reviewNotice("");
+    notice(error.message);
+  } finally {
+    reviewBusy = false;
+    if (state) render();
+  }
+}
+async function unmatchTransfer(id) {
+  if (reviewBusy) return;
+  reviewBusy = true;
+  render();
+  try {
+    await api("/api/transfers/unmatch", "POST", { id: Number(id) });
+    await load();
+    reviewNotice("Both sides are back in Needs review.");
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    reviewBusy = false;
+    if (state) render();
+  }
 }
 async function refreshReview() {
   if (reviewBusy) return;
@@ -182,7 +240,7 @@ async function refreshReview() {
     notice(error.message);
   }
 }
-async function approveReview(id) {
+async function approveReview(id, categoryId) {
   if (reviewBusy || reviewRefreshRequired || !state || stateError) return;
   const transaction = state.transactions.find((row) => row.id === id);
   if (!transaction || transaction.pending || transaction.reviewed) return;
@@ -191,15 +249,25 @@ async function approveReview(id) {
   reviewError = null;
   render();
   try {
-    await api("/api/transactions/review", "PATCH", {
+    const result = await api("/api/transactions/review", "PATCH", {
       id,
       approve: true,
       expected: reviewSnapshot(transaction),
+      ...(categoryId ? { edits: { category_id: categoryId } } : {}),
     });
     if (epoch !== reviewEpoch || !state) return;
     reviewSelectedId = null;
+    const name = state.categories.find(
+      (item) => item.id === result?.transaction?.category_id,
+    )?.name;
+    const message =
+      categoryId && name
+        ? `Approved ${transaction.description} as ${name}.`
+        : "Purchase approved.";
+    if (result?.transaction)
+      setReviewUndo({ id, message, expected: result.transaction });
     await load();
-    reviewNotice("Purchase approved.");
+    reviewNotice(message);
   } catch (error) {
     if (epoch !== reviewEpoch || !state) return;
     reviewError = error.message;
@@ -595,8 +663,25 @@ document.addEventListener("click", async (event) => {
     editReview(button.dataset.editReview);
     return;
   }
+  if (button.dataset.reviewAs) {
+    await approveReview(button.dataset.reviewId, button.dataset.reviewAs);
+    return;
+  }
   if (button.dataset.review) {
     await approveReview(button.dataset.review);
+    return;
+  }
+  if (button.dataset.unmatch) {
+    await unmatchTransfer(button.dataset.unmatch);
+    return;
+  }
+  if (button.dataset.action === "undo-review") {
+    await undoReview();
+    return;
+  }
+  if (button.dataset.action === "toggle-cleared") {
+    showClearedTransfers = !showClearedTransfers;
+    if (state) render();
     return;
   }
   if (button.dataset.action === "refresh-review") {
