@@ -9,10 +9,13 @@ All endpoints are same-origin and local to `http://127.0.0.1:4310` by default. J
 | GET | `/api/session` | None | Current mode only |
 | POST | `/api/login` | `{ "password": "…" }` | HttpOnly session cookie |
 | POST | `/api/logout` | `{}` | Session invalidated |
-| GET | `/api/state?month=2026-05` | None | Budget summary, categories, selected-month transactions, investment observations and sanitized connection status |
+| GET | `/api/state?month=2026-05` | None | Budget summary, categories, selected-month transactions, transfers matched in the last seven days, investment observations and sanitized connection status |
 | PUT | `/api/budgets` | `{ "month": "2026-05", "category_id": "food", "amount": "450.00" }` | Monthly limit saved |
 | POST | `/api/categories` | `{ "name": "Travel" }` | New expense category ID |
 | POST | `/api/transactions` | `{ "date": "2026-05-03", "description": "Groceries", "amount": "45.29", "category_id": "food" }` | New manual transaction ID |
+| PATCH | `/api/transactions/review` | `{ "id": "…", "approve": true, "expected": { … }, "edits": { "category_id": "food" } }` | Snapshot-checked save or approval; see [Quick Review](QUICK-REVIEW.md) |
+| POST | `/api/transactions/reopen` | `{ "id": "…", "expected": { "date", "description", "amount_cents", "category_id" } }` | Undo an approval while the record is unchanged |
+| POST | `/api/transfers/unmatch` | `{ "id": 7 }` | Matched transfer returned to Needs review and never re-paired |
 | PATCH | `/api/transactions/category` | `{ "id": "…", "category_id": "food" }` | Category saved and marked reviewed |
 | GET | `/api/goals` | None | Goals, settings/revision, backing cash capacity, reservations, payment holds, recent entries and waiting contributions |
 | GET | `/api/goals/transactions?q=shop` | Optional search text | Up to 50 posted positive expense candidates; no new transaction is created |

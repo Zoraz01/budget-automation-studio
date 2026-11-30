@@ -1,5 +1,13 @@
 # Feature parity and safe adaptations
 
+## One-tap categories and matched transfers - 2026-11-30
+
+Both source trees now let a reviewer approve by tapping a category, with a short undo, and automatically pair and clear both sides of a transfer between the user's own accounts. Finance pairs rows its ingest already flags as transfers, keeps its existing private rule for issuer payments without a synced counterpart (they stay as spending until a matching card credit appears), holds a still-unpaired side in a "waiting" list for up to seven days and returns it to Review afterwards. Its category options come from this merchant's approved history, then recent usage.
+
+BAS pairs Transfers-category rows and rows Plaid labels as transfers, using provider account references it now stores. A label alone still never recategorizes a row; only a matched pair is moved to Transfers. Chips use the adopter's most-used categories because BAS has no merchant memory. BAS has no waiting list: an unpaired side simply remains in Needs review. Undo uses the existing displayed-snapshot contract rather than a time window. No private data, account names, rules or fixtures were copied.
+
+Validation: Finance 108 tests plus its synthetic four-width browser Review check and an isolated frontend build. BAS 108 tests, both browser suites, formatting and release-content checks. Physical-phone acceptance remains open.
+
 ## Approved Quick Review implementation - 2026-11-14
 
 Both source trees implement the approved summary-first Review: one selected purchase, direct Approve, an editor with cancel/save/Save & approve, compact next purchases and explicit handling of failed status reads. Saving alone does not approve. The normal application setup needs no new secret, dependency or schema.
