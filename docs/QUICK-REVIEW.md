@@ -6,6 +6,16 @@ The approved Review design is implemented in source. Open Activity's **Needs rev
 
 Choosing an unreviewed category in All activity now saves it without approving the record. The separate Approve button remains explicit. Pending bank authorizations stay outside Review and cannot be approved through either the new route or the legacy category confirmation route.
 
+## One-tap categories and matched transfers — 2026-11-30
+
+Under Approve, the card shows the current category and the adopter's most-used categories of the same kind, plus **More…** (which opens the editor). Tapping a category saves it and approves the purchase in one request, using the same snapshot-checked `PATCH /api/transactions/review` with `edits.category_id`. An **Undo** bar stays for six seconds. It calls `POST /api/transactions/reopen` with the approved snapshot; a record that changed since approval is not reopened. On phones narrower than 420 px the row shows the current category, two alternatives and More….
+
+After a Plaid sync, BAS pairs the two sides of a transfer between the adopter's own accounts, such as a card payment debited from checking and credited on the card. A pair needs two posted rows from different provider accounts, exactly opposite integer-cent amounts and the nearest date within five days. Rows qualify when they are already in Transfers or when Plaid labelled them as a transfer or card payment. A provider label alone never recategorizes anything: an unpaired row stays in Needs review as before. Paired rows move to Transfers and are marked reviewed, so they stay out of income and spending.
+
+Equally near candidates in two different accounts stay unpaired. A later provider change to either side (amount, date, removal, pending state or category) breaks the pair and returns cleared rows to Needs review. Review shows "N transfers matched and cleared this week" with a View list; **Unmatch** returns both rows to Needs review and they are never paired automatically again.
+
+The store adds a `transfer_pairs` table and two nullable `transactions` columns (`account_ref`, the provider account reference, and `transfer_hint`) on startup. The change is additive and keeps schema version 1; older BAS versions ignore the new columns. Rows imported before this version have no account reference and are not paired until Plaid sends them again.
+
 ## Financial and API contract
 
 `PATCH /api/transactions/review` requires the authenticated session and same-origin JSON request used by the rest of the application. The body is `{id, approve, expected, edits?}`. `approve` must be a boolean. The required `expected` snapshot has `date`, `description`, `amount_cents`, `category_id`, `pending` and `reviewed`, taken from the displayed state response. Edits allow only `description`, `date`, decimal-string `amount` and `category_id`.

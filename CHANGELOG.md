@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-11-30 — Faster review and matched transfers
+
+- Approve a purchase by tapping its category, with a six-second undo.
+- After Plaid sync, pair both sides of a transfer between your own accounts (for example a card payment) and clear them from Needs review. Provider labels alone still never recategorize a row.
+- Ambiguous matches stay in review, provider changes reopen a cleared pair, and Unmatch returns both sides permanently.
+- Additive store change: a `transfer_pairs` table and two nullable transaction columns, created on startup. No new setup or dependency.
+
 ## 2026-10-12 — Reliable period selection and provider evidence
 
 - Cancel outdated reads, hide totals while a different month loads, and show explicit failure/retry states.
