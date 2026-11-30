@@ -249,6 +249,84 @@ try {
     .waitFor();
   await page.locator("#search").fill("");
   await page.getByRole("heading", { name: "Review", exact: true }).click();
+  // One-tap category approval, undo, and a matched transfer that can be undone.
+  const pairDate = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  for (const [id, amount] of [
+    ["quick-transfer-out", 18000],
+    ["quick-transfer-in", -18000],
+  ])
+    store.db
+      .prepare(
+        "INSERT INTO transactions (id,source,date,description,amount_cents,currency,category_id,reviewed) VALUES (?,'demo',?,?,?,'USD','transfer',1)",
+      )
+      .run(
+        id,
+        pairDate,
+        amount > 0 ? "Card payment" : "Payment received",
+        amount,
+      );
+  store.db
+    .prepare(
+      "INSERT INTO transfer_pairs (out_id,in_id,day_offset,auto_cleared_at,created_at) VALUES ('quick-transfer-out','quick-transfer-in',0,?,?)",
+    )
+    .run(new Date().toISOString(), new Date().toISOString());
+  await page.getByRole("button", { name: "Home", exact: true }).first().click();
+  await page.getByRole("button", { name: "Start review", exact: true }).click();
+  await page.getByText("1 transfer", { exact: false }).waitFor();
+  await page.getByRole("button", { name: "Approve as Groceries" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).waitFor();
+  assert.deepEqual(
+    {
+      ...store.db
+        .prepare(
+          "SELECT reviewed,category_id FROM transactions WHERE id='quick-demo-1'",
+        )
+        .get(),
+    },
+    { reviewed: 1, category_id: "food" },
+  );
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page
+    .locator(".review-purchase h2")
+    .filter({ hasText: "Neighborhood Kitchen" })
+    .waitFor();
+  assert.equal(
+    store.db
+      .prepare("SELECT reviewed FROM transactions WHERE id='quick-demo-1'")
+      .get().reviewed,
+    0,
+  );
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth,
+      ),
+      false,
+    );
+    for (const chip of await page.locator(".review-chip:visible").all())
+      assert.ok((await chip.boundingBox()).height >= 44);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await page.getByRole("button", { name: "Unmatch", exact: true }).click();
+  await page
+    .getByText("1 transfer", { exact: false })
+    .waitFor({ state: "detached" });
+  assert.equal(
+    store.db
+      .prepare(
+        "SELECT reviewed FROM transactions WHERE id='quick-transfer-out'",
+      )
+      .get().reviewed,
+    0,
+  );
+  store.db.prepare("DELETE FROM transfer_pairs").run();
+  store.db
+    .prepare("DELETE FROM transactions WHERE id LIKE 'quick-transfer-%'")
+    .run();
+  await page.getByRole("button", { name: "All activity", exact: true }).click();
+  await page.getByRole("button", { name: /Needs review/ }).click();
   for (const [width, name] of [
     [390, "mobile"],
     [1280, "desktop"],
@@ -288,7 +366,7 @@ try {
   assert.equal(await page.locator(".review-purchase").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: BAS direct approval, edit/cancel/save/approve, duplicate guard, retained failed draft, status recovery, filtered empty state, no approval on category change and four responsive widths. Separate in-memory demo.",
+    "PASS: BAS one-tap category approval with undo, matched-transfer unmatch, direct approval, edit/cancel/save/approve, duplicate guard, retained failed draft, status recovery, filtered empty state, no approval on category change and four responsive widths. Separate in-memory demo.",
   );
 } finally {
   if (releaseApproval) releaseApproval();
