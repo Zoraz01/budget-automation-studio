@@ -1,4 +1,5 @@
 import { initGoals } from "./goals.mjs";
+import { initTransfers } from "./transfers.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, chmodSync } from "node:fs";
 import { dirname } from "node:path";
@@ -19,6 +20,7 @@ export function openStore(path, key, currency) {
     CREATE INDEX IF NOT EXISTS transaction_dates ON transactions(date);
     CREATE TABLE IF NOT EXISTS investments (id TEXT PRIMARY KEY, name TEXT NOT NULL, value_cents INTEGER, currency TEXT, status TEXT NOT NULL, synced_at TEXT NOT NULL);`);
   initGoals(db);
+  initTransfers(db);
   const schema = db
     .prepare("SELECT value FROM meta WHERE key='schema_version'")
     .get();
@@ -88,8 +90,8 @@ export function openStore(path, key, currency) {
   }
   function upsertPlaid(t, connectionId) {
     db.prepare(
-      `INSERT INTO transactions (id,source,connection_id,date,description,amount_cents,currency,category_id,pending,reviewed) VALUES (?,'plaid',?,?,?,?,?,?,?,0)
-      ON CONFLICT(id) DO UPDATE SET date=excluded.date,description=excluded.description,amount_cents=excluded.amount_cents,currency=excluded.currency,pending=excluded.pending,removed=0,reviewed=CASE WHEN transactions.amount_cents!=excluded.amount_cents OR transactions.date!=excluded.date OR transactions.description!=excluded.description THEN 0 ELSE transactions.reviewed END`,
+      `INSERT INTO transactions (id,source,connection_id,date,description,amount_cents,currency,category_id,pending,reviewed,account_ref,transfer_hint) VALUES (?,'plaid',?,?,?,?,?,?,?,0,?,?)
+      ON CONFLICT(id) DO UPDATE SET account_ref=COALESCE(excluded.account_ref,transactions.account_ref),transfer_hint=excluded.transfer_hint,date=excluded.date,description=excluded.description,amount_cents=excluded.amount_cents,currency=excluded.currency,pending=excluded.pending,removed=0,reviewed=CASE WHEN transactions.amount_cents!=excluded.amount_cents OR transactions.date!=excluded.date OR transactions.description!=excluded.description THEN 0 ELSE transactions.reviewed END`,
     ).run(
       t.id,
       connectionId,
@@ -99,6 +101,8 @@ export function openStore(path, key, currency) {
       t.currency,
       t.category_id,
       Number(t.pending),
+      t.account_ref ?? null,
+      t.transfer_hint ? 1 : 0,
     );
   }
   function budget(m, id, limit) {
