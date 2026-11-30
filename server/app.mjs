@@ -1,4 +1,9 @@
-import { reviewTransaction, ReviewError } from "./review.mjs";
+import {
+  reviewTransaction,
+  reopenTransaction,
+  ReviewError,
+} from "./review.mjs";
+import { recentClearedTransfers, dismissTransfer } from "./transfers.mjs";
 import { planCash } from "./cash-plan.mjs";
 import { workspaceGoals } from "./goals-adapter.mjs";
 import { GoalError } from "./goals.mjs";
@@ -218,6 +223,7 @@ export function createApp(config, store, { aiFetch = fetch } = {}) {
               "SELECT id,source,date,description,amount_cents,currency,category_id,pending,reviewed FROM transactions WHERE removed=0 AND date LIKE ? ORDER BY date DESC,id DESC",
             )
             .all(`${selectedMonth}-%`),
+          clearedTransfers: recentClearedTransfers(store.db),
           investments: store.db.prepare("SELECT * FROM investments").all(),
           connections: store.db
             .prepare("SELECT id,provider,synced_at,status FROM connections")
@@ -280,6 +286,18 @@ export function createApp(config, store, { aiFetch = fetch } = {}) {
       if (path === "/api/transactions/review" && req.method === "PATCH") {
         const transaction = reviewTransaction(store, await body(req));
         return json(res, 200, { transaction });
+      }
+      if (path === "/api/transactions/reopen" && req.method === "POST") {
+        return json(res, 200, reopenTransaction(store, await body(req)));
+      }
+      if (path === "/api/transfers/unmatch" && req.method === "POST") {
+        const input = await body(req);
+        const pair = dismissTransfer(store, Number(input.id));
+        if (!pair)
+          throw new ReviewError(
+            "This match was already undone. Refresh the view.",
+          );
+        return json(res, 200, { ok: true });
       }
       if (path === "/api/transactions/category" && req.method === "PATCH") {
         const input = await body(req);

@@ -1,4 +1,5 @@
 import { InputError, date, providerCents } from "../domain.mjs";
+import { reconcileTransfers } from "../transfers.mjs";
 export class ProviderError extends Error {
   constructor(code = "PROVIDER_UNAVAILABLE") {
     super("Provider request failed");
@@ -33,6 +34,13 @@ export function normalizeTransaction(t, currency, connectionId) {
   if (!t.transaction_id || typeof t.name !== "string")
     throw new InputError("Invalid provider transaction");
   const primary = t.personal_finance_category?.primary || "";
+  const detailed = t.personal_finance_category?.detailed || "";
+  // A provider label alone never proves an own-account transfer. It only makes
+  // the row a pairing candidate; the category changes when both legs pair.
+  const transferHint =
+    primary === "TRANSFER_IN" ||
+    primary === "TRANSFER_OUT" ||
+    detailed === "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
   return {
     id: `${connectionId}:${t.transaction_id}`,
     date: date(t.date),
@@ -41,6 +49,11 @@ export function normalizeTransaction(t, currency, connectionId) {
     currency,
     pending: !!t.pending,
     category_id: primary === "INCOME" ? "income" : "uncategorized",
+    transfer_hint: transferHint,
+    account_ref:
+      typeof t.account_id === "string" && t.account_id
+        ? `${connectionId}:${t.account_id}`.slice(0, 300)
+        : null,
   };
 }
 export async function syncPlaid(store, connectionId, currency, request) {
@@ -98,7 +111,15 @@ export async function syncPlaid(store, connectionId, currency, request) {
           )
           .run(cursor, new Date().toISOString(), connectionId);
       });
+      // Pairing runs after the import commits; a failure never undoes it.
+      let transfers = null;
+      try {
+        transfers = reconcileTransfers(store);
+      } catch {
+        transfers = null;
+      }
       return {
+        transfers,
         pages: pages.length,
         changed: pages.reduce(
           (s, p) => s + p.rows.length + p.removed.length,

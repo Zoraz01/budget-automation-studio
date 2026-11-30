@@ -94,3 +94,33 @@ export function reviewTransaction(store, input) {
       .get(id);
   });
 }
+
+// Undo a review approval made from the displayed record. The snapshot must
+// still match, so a provider change after approval cannot be silently undone.
+export function reopenTransaction(store, input) {
+  const id = text(input.id, 300);
+  const expected = input.expected;
+  const keys = ["date", "description", "amount_cents", "category_id"];
+  if (
+    !expected ||
+    typeof expected !== "object" ||
+    keys.some((key) => expected[key] === undefined)
+  )
+    throw new InputError("A displayed transaction snapshot is required");
+  return store.atomic(() => {
+    const current = store.db
+      .prepare("SELECT * FROM transactions WHERE id=? AND removed=0")
+      .get(id);
+    if (
+      !current ||
+      !current.reviewed ||
+      current.pending ||
+      keys.some((key) => current[key] !== expected[key])
+    )
+      throw new ReviewError(
+        "This approval can no longer be undone here. Refresh the view.",
+      );
+    store.db.prepare("UPDATE transactions SET reviewed=0 WHERE id=?").run(id);
+    return { id };
+  });
+}
